@@ -1,4 +1,5 @@
 import os
+import re
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -10,6 +11,27 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def parse_metric(value):
+    """Preserve numeric cells and read both 1.234,56 and 1,234.56."""
+    if pd.isna(value):
+        return 0
+    if not isinstance(value, str):
+        return value
+    raw = re.sub(r"[^0-9,.\-]", "", value)
+    for sep in (",", "."):
+        if sep not in raw:
+            continue
+        other = "." if sep == "," else ","
+        if other in raw:
+            decimal = sep if raw.rfind(sep) > raw.rfind(other) else other
+            grouping = "," if decimal == "." else "."
+            return raw.replace(grouping, "").replace(decimal, ".")
+        if re.fullmatch(r"-?[1-9]\d{0,2}(?:[,.]\d{3})+", raw):
+            return raw.replace(sep, "")
+        return raw.replace(sep, ".")
+    return raw
+
+
 def load_sales_dataframe(input_path: Path) -> pd.DataFrame:
     """Carga datos desde CSV o Excel (.xlsx/.xls) y valida esquema."""
     if not input_path.exists():
@@ -17,7 +39,7 @@ def load_sales_dataframe(input_path: Path) -> pd.DataFrame:
 
     suffix = input_path.suffix.lower()
     if suffix == ".csv":
-        df = pd.read_csv(input_path)
+        df = pd.read_csv(input_path, dtype=str)
     elif suffix in {".xlsx", ".xls"}:
         df = pd.read_excel(input_path)
     else:
@@ -39,15 +61,10 @@ def load_sales_dataframe(input_path: Path) -> pd.DataFrame:
         raise ValueError(f"Faltan columnas requeridas: {sorted(missing)}")
 
     for col in ("leads", "ventas", "ingresos"):
-        cleaned = (
-            df[col]
-            .astype(str)
-            .str.replace(r"[^0-9.\-]", "", regex=True)
-            .replace("", "0")
-        )
+        cleaned = df[col].map(parse_metric)
         df[col] = pd.to_numeric(cleaned, errors="coerce").fillna(0)
 
-    df["canal"] = df["canal"].fillna("Sin canal").astype(str).str.strip()
+    df["canal"] = df["canal"].fillna("Sin canal").astype(str).str.strip().replace("", "Sin canal")
     return df
 
 

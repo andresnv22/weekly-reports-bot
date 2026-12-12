@@ -54,3 +54,9 @@ def test_send_report(monkeypatch):
         status = send_report("Resumen de prueba")
     assert status == "sent"
     mock_smtp.return_value.__enter__.return_value.send_message.assert_called_once()
+
+
+def test_mixed_locales_do_not_lose_thousands(tmp_path):
+    sales = tmp_path / "ventas.csv"
+    sales.write_text('canal,leads,ventas,revenue\nWeb,5,2,"$1.234,50"\nAds,3,1,"$1,234.50"\n',encoding="utf8")
+    assert "USD 2,469.00" in build_weekly_summary(sales)
